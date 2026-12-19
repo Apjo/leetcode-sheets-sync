@@ -1,0 +1,53 @@
+name: Daily LC Excel Tracker
+
+on:
+  schedule:
+    # 10:00 PM New York time: 3:00 AM UTC during EST.
+    # During EDT, use 2:00 AM UTC (0 2 * * *) instead.
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Preview changes without appending or updating the sheet'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run tracker
+        env:
+          GCP_SA_KEY: ${{ secrets.GCP_SA_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" && "${{ inputs.dry_run }}" == "true" ]]; then
+            python lc_excel_sync.py --dry-run
+          else
+            python lc_excel_sync.py
+          fi
+
+      - name: Commit changelog
+        run: |
+          git diff --quiet CHANGELOG.md || {
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add CHANGELOG.md
+            git diff --cached --quiet || git commit -m "chore: update tracker changelog"
+            git push
+          }
