@@ -1,76 +1,181 @@
 # LeetCode to Google Sheets Sync
 
-This script finds accepted LeetCode submissions newer than the last dated row in a Google Sheet and offers to append any missing problems. It asks for confirmation before writing.
+This script updates `LC-2026` in Google Sheets with accepted LeetCode submissions and submissions found in the configured GitHub repositories. It is designed to run locally or automatically through GitHub Actions.
+
+## Sheet Layout
+
+The script maintains these five columns:
+
+| Column | Header | Purpose |
+|---|---|---|
+| A | Date | Eastern date in `M/D/YYYY` or `YYYY-MM-DD` format |
+| B | problem link | LeetCode problem URL or GitHub commit URL |
+| C | type | `LC POTD`, `LeetCode`, `GitHub (algorithms_and_datastructures)`, or `GitHub (beyondctci-code-submissions)` |
+| D | pattern | Reserved for manual topic tags; syncs leave it unchanged |
+| E | notes | Reserved for manual notes; syncs leave it unchanged |
+
+The last valid date in column A is used as the sync start date. A same-day rerun remains allowed because existing URLs and LeetCode slugs are deduplicated before appending.
 
 ## Requirements
 
-- macOS with Python 3.9 or newer
-- A LeetCode account with a current session and CSRF token
+- Python 3.11 or newer
+- Google service-account access for GitHub Actions, or local OAuth credentials
 - Access to the target Google Sheet
-- A Google OAuth client file at `credentials/google_oauth.json`
+- Network access to LeetCode and GitHub
 
-## One-Time Setup
-
-Run these commands from the repository folder. Replace the example path with the folder where you cloned or saved this repository:
+Install dependencies:
 
 ```sh
 cd /path/to/lc_excel_sync
-python3 --version
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 ```
 
-Create a `.env` file in the repository folder with your LeetCode credentials:
+## Local Google Authentication
+
+Without `GCP_SA_KEY`, the script uses:
 
 ```text
-LEETCODE_SESSION=your_leetcode_session_value
-CSRF_TOKEN=your_csrf_token_value
+credentials/google_oauth.json
 ```
 
-The script loads these values from `.env`. Keep this file private; it is ignored by Git.
+The Google account must have edit access to sheet ID:
 
-To obtain both values, sign in to LeetCode in your browser and open the developer tools. In the site's cookies for `leetcode.com`, copy the value of `LEETCODE_SESSION` and the value of `csrftoken`. The `CSRF_TOKEN` entry above should contain the `csrftoken` cookie value. In Chrome, find these under **Developer Tools > Application > Cookies**; in Safari, use **Web Inspector > Storage > Cookies**. Cookie values are sensitive credentials: do not share them or commit them to Git.
+```text
+1LR57A5rKO0b53TC_iBRIP2lK7RH4TK1FwRGytIfJxLE
+```
 
-Place your Google OAuth client JSON at `credentials/google_oauth.json`. The Google account used for OAuth must have access to the target sheet. The first run may open a browser for Google authorization; complete that step when prompted. Keep the credentials directory private as well; it is ignored by Git.
-
-## Run in VS Code
-
-1. Open this repository folder in VS Code.
-2. Select **Terminal > New Terminal**.
-3. If the terminal did not open in the repository folder, change to it with `cd /path/to/lc_excel_sync`.
-4. Activate the virtual environment and run the script:
+A local test can use OAuth:
 
 ```sh
 source .venv/bin/activate
-python lc_excel_sync.py
+python lc_excel_sync.py --dry-run
 ```
 
-## Run Outside VS Code
+For service-account testing, set `GCP_SA_KEY` in `.env` or the terminal to the complete JSON key object:
 
-Open Terminal.app (or another terminal), change to the repository folder, then activate the same virtual environment and run the script:
+```text
+GCP_SA_KEY={"type":"service_account",...}
+SHEET_ID=optional_test_sheet_id
+LEETCODE_USERNAME=apjo2009
+```
+
+The script loads `.env` automatically. Do not commit service-account keys or OAuth credentials.
+
+## GitHub Actions
+
+The workflow in `.github/workflows/daily_tracker.yml`:
+
+- Runs manually through `workflow_dispatch`
+- Supports a manual `dry_run` input for a no-sheet-write preview
+- Runs daily at 10:00 PM New York time
+- Uses `cron: '0 3 * * *'` for EST
+- Comments that EDT requires `cron: '0 2 * * *'`
+- Executes `python lc_excel_sync.py`
+- Commits only `CHANGELOG.md` changes back to the repository
+
+Configure these GitHub Actions repository secrets:
+
+- `GCP_SA_KEY`: complete Google service-account JSON
+- `GITHUB_TOKEN`: a GitHub token; the repository's automatic `GITHUB_TOKEN` is also available
+
+Optional:
+
+- `SHEET_ID`: test or alternate sheet ID in GitHub Actions
+- `LEETCODE_USERNAME`: defaults to `apjo2009`
+
+The Google service account must be shared as an editor with the target Google Sheet.
+
+## Safe Testing Without Changing the Sheet
+
+The safest local test is dry-run mode:
 
 ```sh
-cd /path/to/lc_excel_sync
 source .venv/bin/activate
+python lc_excel_sync.py --dry-run
+```
+
+Dry-run mode:
+
+- Reads the configured sheet
+- Fetches LeetCode and GitHub data
+- Builds the intended rows
+- Logs and prints the planned changes
+- Does not append or update any sheet rows
+- Does not run GitHub Actions
+
+To test against a disposable sheet instead of the real sheet, set `SHEET_ID`:
+
+```sh
+SHEET_ID=your_test_sheet_id python lc_excel_sync.py --dry-run
+```
+
+The test sheet must contain a tab named `LC-2026` and a valid header/dates in column A.
+
+For a safe GitHub Actions test, open **Actions > Daily LC Excel Tracker > Run workflow**, enable `dry_run`, and start the run. The workflow executes `python lc_excel_sync.py --dry-run` for that manual run.
+
+Run unit tests without API or sheet writes:
+
+```sh
+source .venv/bin/activate
+python -m unittest -v test_lc_excel_sync.py
+python -m py_compile lc_excel_sync.py
+```
+
+## Repair and Sync Commands
+
+Normal sync:
+
+```sh
 python lc_excel_sync.py
 ```
 
-Activate `.venv` again whenever you open a new terminal window.
+Preview a normal sync without sheet writes:
+
+```sh
+python lc_excel_sync.py --dry-run
+```
+
+Preview BeyondCTCI legacy-row repair:
+
+```sh
+python lc_excel_sync.py --repair --dry-run
+```
+
+Apply BeyondCTCI repair:
+
+```sh
+python lc_excel_sync.py --repair
+```
+
+Preview or apply algorithms-daily repair:
+
+```sh
+python lc_excel_sync.py --repair-algorithms-daily --dry-run
+python lc_excel_sync.py --repair-algorithms-daily
+```
 
 ## What the Script Does
 
-- Prints the run start time and the date in the sheet's last row containing a date.
-- Fetches accepted submissions after the end of that date, using the computer's local time zone.
-- Skips entries already present in the sheet, comparing both the date and problem URL.
-- Shows the number of new rows and a preview. Type `yes` to append them; any other response cancels the write.
-
-The sheet must have a header in its first row, with dates in the first column formatted as `M/D/YYYY`. The script uses the last dated row, so keep the sheet ordered by date with the newest entry at the bottom. If no dated rows are found after the header, the script stops without fetching submissions.
+- Stops before reading or changing the sheet after Eastern time passes `2026-12-31 23:59:59`.
+- Reads the highest valid date in column A.
+- Accepts `M/D/YYYY` and `YYYY-MM-DD` date formats.
+- Fetches public LeetCode submissions using `recentAcSubmissionList`.
+- Fetches commits from:
+  - `Apjo/algorithms_and_datastructures`
+  - `Apjo/beyondctci-code-submissions`
+- Keeps original LeetCode entries instead of duplicating them with repo-A GitHub commits.
+- Keeps repo-B BeyondCTCI submissions independent on their commit date.
+- Appends exactly five values: date, link, type, empty pattern, and empty notes.
+- Re-sorts complete five-column rows in ascending date order after normal appends and repair operations.
+- Writes run details to `CHANGELOG.md`.
 
 ## Troubleshooting
 
-- **Missing `LEETCODE_SESSION` or `CSRF_TOKEN`:** Check that `.env` is in the repository folder and contains both values.
-- **LeetCode returns 403:** The session or CSRF token may have expired. Update both values in `.env` from your current LeetCode session.
-- **Google authorization or access error:** Confirm `credentials/google_oauth.json` is present, complete any browser authorization prompt, and verify that the authorized Google account can edit the sheet.
-- **No dated rows found:** Check that the sheet has a header row and at least one date in column A in `M/D/YYYY` format.
+- **Google authorization error:** Verify `GCP_SA_KEY` JSON or `credentials/google_oauth.json`, and confirm the sheet is shared as an editor.
+- **Sheet not found:** Confirm `SHEET_ID`, tab name `LC-2026`, and service-account access.
+- **No LeetCode rows:** Verify `LEETCODE_USERNAME`; the default is `apjo2009`, and public recent accepted submissions must be visible.
+- **GitHub API failure:** Verify repository names and API rate limits. Public repositories can work without a token.
+- **Unexpected rows:** Run `--dry-run` first and review the printed rows before a normal run.
