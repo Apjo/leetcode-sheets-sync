@@ -74,12 +74,14 @@ The workflow in `.github/workflows/daily_tracker.yml`:
 - Uses `cron: '0 3 * * *'` for EST
 - Comments that EDT requires `cron: '0 2 * * *'`
 - Executes `python lc_excel_sync.py`
-- Commits only `CHANGELOG.md` changes back to the repository
+- Sends a failure email to `aniket.joshi6789@gmail.com`
 
 Configure these GitHub Actions repository secrets:
 
 - `GCP_SA_KEY`: complete Google service-account JSON
 - `GITHUB_TOKEN`: a GitHub token; the repository's automatic `GITHUB_TOKEN` is also available
+- `SMTP_USERNAME`: Gmail address used to send failure notifications
+- `SMTP_PASSWORD`: Gmail app password for `SMTP_USERNAME`
 
 Optional:
 
@@ -87,6 +89,7 @@ Optional:
 - `LEETCODE_USERNAME`: defaults to `apjo2009`
 
 The Google service account must be shared as an editor with the target Google Sheet.
+Create a Gmail app password for the sending account and add these two values under **Settings > Secrets and variables > Actions**. Failure emails are sent through Gmail SMTP; they are not sent by GitHub's built-in notification system.
 
 ## Safe Testing Without Changing the Sheet
 
@@ -170,7 +173,7 @@ python lc_excel_sync.py --repair-algorithms-daily
 - Keeps repo-B BeyondCTCI submissions independent on their commit date.
 - Appends exactly five values: date, link, type, empty pattern, and empty notes.
 - Re-sorts complete five-column rows in ascending date order after normal appends and repair operations.
-- Writes run details to `CHANGELOG.md`.
+- Logs run details and errors to the console using Python's standard logging module.
 
 ## Troubleshooting
 
